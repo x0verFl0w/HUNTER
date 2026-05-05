@@ -1,0 +1,35 @@
+# Core (required)
+anthropic>=0.40.0
+requests>=2.31.0
+urllib3>=2.0.0
+
+# Web platform
+arjun>=2.2.1
+wafw00f>=2.2.0
+
+# Android platform
+apkleaks>=2.6.1
+mobsfscan>=0.3.5
+
+# Code review
+semgrep>=1.45.0
+bandit>=1.7.5
+detect-secrets>=1.4.0
+truffleHog3>=3.0.0
+safety>=2.3.5
+
+# Cloud platform
+prowler>=3.0.0
+
+# Blockchain
+slither-analyzer>=0.10.0
+
+# Report / utils
+Pillow>=10.0.0
+
+# Optional: CAPTCHA bypass
+# pytesseract>=0.3.10
+# playwright>=1.40.0
+
+# Optional: AWS/GCP/Azure CLI installed separately:
+# pip install awscli google-cloud-sdk azure-cli

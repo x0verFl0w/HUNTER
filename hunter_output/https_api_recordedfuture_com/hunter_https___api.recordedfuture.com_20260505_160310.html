@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HUNTER Report — https://api.recordedfuture.com</title>
+<style>
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+        --bg:           #080b14;
+        --bg2:          #0d1120;
+        --bg3:          #131929;
+        --border:       #1e2a40;
+        --text:         #e8f0ff;
+        --text-muted:   #8899bb;
+        --accent:       #da2d37;
+        --accent-glow:  rgba(218, 45, 55, 0.25);
+        --font-mono:    'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+        --font-sans:    'Segoe UI', 'Inter', system-ui, sans-serif;
+        --radius:       6px;
+        --radius-lg:    10px;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-sans);
+        font-size: 14px;
+        line-height: 1.6;
+        padding: 0 0 60px;
+    }
+
+    /* ── Top banner ──────────────────────────────────────── */
+    .banner {
+        background: linear-gradient(135deg, #0d0010 0%, #100020 40%, #0a0018 100%);
+        border-bottom: 2px solid var(--accent);
+        box-shadow: 0 0 40px var(--accent-glow);
+        padding: 32px 48px 28px;
+        position: relative;
+        overflow: hidden;
+    }
+    .banner::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: repeating-linear-gradient(
+            90deg,
+            transparent,
+            transparent 60px,
+            rgba(218,45,55,0.03) 60px,
+            rgba(218,45,55,0.03) 61px
+        );
+        pointer-events: none;
+    }
+    .banner-title {
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        color: var(--accent);
+        text-shadow: 0 0 20px var(--accent-glow);
+        text-transform: uppercase;
+    }
+    .banner-subtitle {
+        font-size: 13px;
+        color: var(--text-muted);
+        margin-top: 4px;
+        letter-spacing: 1px;
+    }
+
+    /* ── Layout container ────────────────────────────────── */
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 32px; }
+
+    /* ── Meta grid ───────────────────────────────────────── */
+    .meta-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 12px;
+        margin: 28px 0;
+    }
+    .meta-card {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 14px 18px;
+    }
+    .meta-card .label {
+        font-size: 10px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-bottom: 4px;
+    }
+    .meta-card .value {
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--text);
+        word-break: break-all;
+    }
+
+    /* ── Section headings ────────────────────────────────── */
+    .section-heading {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        color: var(--accent);
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 8px;
+        margin: 36px 0 18px;
+    }
+
+    /* ── Severity badges ─────────────────────────────────── */
+    .badge {
+        display: inline-block;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        padding: 3px 9px;
+        border-radius: 3px;
+        white-space: nowrap;
+    }
+    .badge-CRITICAL { background: rgba(218,45,55,0.2);  color: #ff6b73; border: 1px solid #da2d37; }
+    .badge-HIGH     { background: rgba(232,98,42,0.2);  color: #ff9166; border: 1px solid #e8622a; }
+    .badge-MEDIUM   { background: rgba(212,160,23,0.2); color: #ffd166; border: 1px solid #d4a017; }
+    .badge-LOW      { background: rgba(58,134,200,0.2); color: #74b9ff; border: 1px solid #3a86c8; }
+    .badge-INFO     { background: rgba(74,127,165,0.2); color: #93c4de; border: 1px solid #4a7fa5; }
+
+    /* ── Severity summary bar ────────────────────────────── */
+    .sev-bar {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 24px;
+    }
+    .sev-pill {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: 50px;
+        padding: 6px 16px 6px 6px;
+    }
+    .sev-pill .dot {
+        width: 10px; height: 10px;
+        border-radius: 50%;
+    }
+    .sev-pill .sev-label { font-size: 11px; font-weight: 600; color: var(--text-muted); }
+    .sev-pill .sev-count { font-size: 15px; font-weight: 700; }
+
+    /* ── Findings table ──────────────────────────────────── */
+    .findings-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+    .findings-table thead tr {
+        background: var(--bg3);
+        text-align: left;
+    }
+    .findings-table th {
+        padding: 10px 14px;
+        font-size: 10px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        border-bottom: 1px solid var(--border);
+        white-space: nowrap;
+    }
+    .findings-table td {
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: top;
+    }
+    .findings-table tbody tr:hover { background: var(--bg3); cursor: pointer; }
+    .findings-table .loc {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        max-width: 320px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* ── Expandable detail rows ──────────────────────────── */
+    .detail-row { display: none; }
+    .detail-row.open { display: table-row; }
+    .detail-cell {
+        padding: 0 14px 14px 14px !important;
+        border-bottom: 1px solid var(--border);
+    }
+    .detail-inner {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 16px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+    }
+    @media (max-width: 700px) { .detail-inner { grid-template-columns: 1fr; } }
+    .detail-block h4 {
+        font-size: 10px;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--text-muted);
+        margin-bottom: 6px;
+    }
+    .detail-block p, .detail-block pre {
+        font-size: 12px;
+        color: var(--text);
+        line-height: 1.6;
+    }
+    .detail-block pre {
+        font-family: var(--font-mono);
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 10px 12px;
+        overflow-x: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+        max-height: 220px;
+    }
+    .detail-block.full-width { grid-column: 1 / -1; }
+
+    /* ── Recon summary ───────────────────────────────────── */
+    .recon-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 10px;
+    }
+    .recon-card {
+        background: var(--bg2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 12px 16px;
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+    }
+    .recon-card .tool-name {
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        white-space: nowrap;
+        min-width: 90px;
+    }
+    .recon-card .tool-result {
+        font-size: 12px;
+        color: var(--text-muted);
+        line-height: 1.5;
+        word-break: break-word;
+    }
+
+    /* ── Empty state ─────────────────────────────────────── */
+    .empty {
+        text-align: center;
+        padding: 48px 0;
+        color: var(--text-muted);
+        font-size: 13px;
+    }
+
+    /* ── Footer ──────────────────────────────────────────── */
+    .footer {
+        margin-top: 64px;
+        padding: 20px 48px;
+        border-top: 1px solid var(--border);
+        font-size: 11px;
+        color: var(--text-muted);
+        text-align: center;
+    }
+    
+</style>
+</head>
+<body>
+
+<!-- ── Banner ─────────────────────────────────────────────────────── -->
+<div class="banner">
+  <div class="container">
+    <div class="banner-title">HUNTER</div>
+    <div class="banner-subtitle">Bug Bounty Intelligence Report &nbsp;|&nbsp; 2026-05-05 16:03:10</div>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- ── Meta cards ───────────────────────────────────────────────── -->
+  <div class="meta-grid">
+    <div class="meta-card">
+      <div class="label">Target</div>
+      <div class="value">https://api.recordedfuture.com</div>
+    </div>
+    <div class="meta-card">
+      <div class="label">Platform</div>
+      <div class="value">Api</div>
+    </div>
+    <div class="meta-card">
+      <div class="label">Program</div>
+      <div class="value">Recorded Future Bug Bounty</div>
+    </div>
+    <div class="meta-card">
+      <div class="label">Duration</div>
+      <div class="value">3m 7s</div>
+    </div>
+    <div class="meta-card">
+      <div class="label">Total Findings</div>
+      <div class="value">0</div>
+    </div>
+    <div class="meta-card">
+      <div class="label">Generated</div>
+      <div class="value">2026-05-05 16:03:10</div>
+    </div>
+  </div>
+
+  <!-- ── Severity summary ─────────────────────────────────────────── -->
+  <div class="section-heading">Severity Summary</div>
+  <div class="sev-bar">
+    <div class="sev-pill"><span class="dot" style="background:#da2d37"></span><span class="sev-label">CRITICAL</span><span class="sev-count" style="color:#ff6b73">0</span></div>
+<div class="sev-pill"><span class="dot" style="background:#e8622a"></span><span class="sev-label">HIGH</span><span class="sev-count" style="color:#ff9166">0</span></div>
+<div class="sev-pill"><span class="dot" style="background:#d4a017"></span><span class="sev-label">MEDIUM</span><span class="sev-count" style="color:#ffd166">0</span></div>
+<div class="sev-pill"><span class="dot" style="background:#3a86c8"></span><span class="sev-label">LOW</span><span class="sev-count" style="color:#74b9ff">0</span></div>
+<div class="sev-pill"><span class="dot" style="background:#4a7fa5"></span><span class="sev-label">INFO</span><span class="sev-count" style="color:#93c4de">0</span></div>
+
+  </div>
+
+  <!-- ── Findings ─────────────────────────────────────────────────── -->
+  <div class="section-heading">Findings &nbsp;<span style="font-weight:400;color:var(--text-muted)">(click row to expand)</span></div>
+  <p class="empty">No findings recorded.</p>
+
+  <!-- ── Recon summary ────────────────────────────────────────────── -->
+  <div class="section-heading">Recon Summary</div>
+  <p class="empty">No recon data recorded.</p>
+
+</div><!-- /container -->
+
+<div class="footer">
+  Generated by HUNTER &nbsp;|&nbsp; 2026-05-05 16:03:10 &nbsp;|&nbsp; Target: https://api.recordedfuture.com
+</div>
+
+<script>
+
+    function toggleDetail(rowId) {
+        var row = document.getElementById('detail-' + rowId);
+        if (!row) return;
+        row.classList.toggle('open');
+    }
+    
+</script>
+
+</body>
+</html>
