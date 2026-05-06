@@ -19,6 +19,7 @@ import tempfile
 from datetime import datetime
 
 from core.logger import c, log, section
+from core.validator import validate as validate_finding_gate, apply_verdict
 
 # ── Template runner ───────────────────────────────────────────────────────────
 
@@ -307,6 +308,49 @@ def _web_autopilot(recon: dict, findings: list, output_dir: str) -> None:
                       f.get("evidence","")[:500],
                       "Disable external entity processing; use safe XML parsers")
 
+    # 13. Advanced SSRF with 11 IP bypasses + cloud metadata + protocol wrappers
+    urls_with_params = [u for u in recon.get("historical_urls",[]) + live_urls if "?" in u][:15]
+    if urls_with_params:
+        r = _run_template("ssrf_bypass", {
+            "TARGET_URLS": urls_with_params,
+            "COOKIES": cookies, "TOKEN": token, "OOB_DOMAIN": "",
+        }, output_dir)
+        for f in _parse_json_findings(r["output"]):
+            if f.get("evidence"):
+                _save(findings, "CRITICAL", "SSRF (advanced bypass)",
+                      f.get("url", target),
+                      f"Server-side request forgery via {f.get('payload','bypass payload')}",
+                      f.get("evidence","")[:800],
+                      "Whitelist URLs; block RFC1918, link-local, metadata; resolve hostname AND check IP")
+
+    # 14. SSTI multi-engine probe (Jinja2/Twig/Freemarker/Velocity/ERB/Smarty)
+    if urls_with_params:
+        r = _run_template("ssti_detect", {
+            "TARGET_URLS": urls_with_params,
+            "COOKIES": cookies, "TOKEN": token,
+        }, output_dir)
+        for f in _parse_json_findings(r["output"]):
+            sev = "CRITICAL" if f.get("rce_confirmed") else "HIGH"
+            _save(findings, sev, f"SSTI ({f.get('engine','unknown')})",
+                  f.get("url", target),
+                  f"Server-Side Template Injection — engine {f.get('engine')} reflected {f.get('match')}"
+                  + (" with confirmed RCE" if f.get("rce_confirmed") else ""),
+                  json.dumps(f)[:800],
+                  "Sandbox template engine; never feed user input to template strings.")
+
+    # 15. WAF bypass kit when many URLs return 403
+    if recon.get("blocked_urls"):
+        for blocked in recon["blocked_urls"][:3]:
+            r = _run_template("waf_bypass", {
+                "TARGET_URL": blocked, "COOKIES": cookies, "TOKEN": token,
+            }, output_dir)
+            for f in _parse_json_findings(r["output"]):
+                _save(findings, "HIGH", "Authentication/Authorisation Bypass via Path/Header Trick",
+                      blocked,
+                      f"Restricted endpoint accessible after path/header mutation",
+                      json.dumps(f)[:500],
+                      "Validate authorisation on the canonical resolved path; do not trust X-Original-URL.")
+
 
 def _api_autopilot(recon: dict, findings: list, output_dir: str) -> None:
     target = recon.get("target", "")
@@ -395,6 +439,49 @@ def _api_autopilot(recon: dict, findings: list, output_dir: str) -> None:
                       ep, f"Duplicate {param} parameter may allow price manipulation",
                       json.dumps(f)[:500])
 
+    # 6. Mass assignment on profile/user/me-style endpoints
+    profile_endpoints = [e for e in live
+                         if re.search(r"/(me|profile|users?/[^/]+|account|settings)/?$", e)]
+    for ep in profile_endpoints[:3]:
+        for method in ("PATCH","PUT","POST"):
+            r = _run_template("mass_assignment", {
+                "TARGET_URL": ep, "METHOD": method,
+                "BASE_BODY": {}, "COOKIES": cookies, "TOKEN": token,
+            }, output_dir)
+            for f in _parse_json_findings(r["output"]):
+                if f.get("persisted"):
+                    _save(findings, "HIGH", "Mass Assignment (privilege escalation)",
+                          ep,
+                          f"{method} accepts privileged field {f.get('field')}={f.get('value')}",
+                          json.dumps(f)[:500],
+                          "Whitelist allowed fields server-side; never trust client-supplied roles/flags.")
+
+    # 7. NoSQL injection on login endpoints
+    auth_endpoints = [e for e in live if re.search(r"/(login|signin|auth)\b", e, re.I)]
+    for ep in auth_endpoints[:3]:
+        r = _run_template("nosql_inject", {
+            "TARGET_URL": ep, "COOKIES": cookies, "TOKEN": token,
+        }, output_dir)
+        for f in _parse_json_findings(r["output"]):
+            _save(findings, "CRITICAL", "NoSQL Injection — Authentication Bypass",
+                  ep, f"Login bypass via NoSQL operator {f.get('payload')}",
+                  json.dumps(f)[:500],
+                  "Reject non-string/non-primitive types in credential fields; cast inputs.")
+
+    # 8. Blind SQLi time-based on remaining param-bearing URLs
+    urls_with_params = [u for u in live if "?" in u][:10]
+    if urls_with_params:
+        r = _run_template("blind_sqli_time", {
+            "TARGET_URLS": urls_with_params,
+            "COOKIES": cookies, "TOKEN": token,
+        }, output_dir)
+        for f in _parse_json_findings(r["output"]):
+            _save(findings, "CRITICAL", "Blind SQL Injection (time-based)",
+                  f.get("url", target),
+                  f"Time-based blind SQLi on param {f.get('param')} (delayed {f.get('delay')}s vs baseline {f.get('baseline')}s)",
+                  json.dumps(f)[:500],
+                  "Use parameterised queries / prepared statements.")
+
 
 def _code_autopilot(recon: dict, findings: list, output_dir: str) -> None:
     # Code platform findings from Phase 1 are already in all_findings —
@@ -452,7 +539,12 @@ def _oos_match(finding: dict, oos_kw: list[str]) -> bool:
 def run_autopilot(recon: dict, platform: str, opts: dict, output_dir: str) -> list:
     """
     Zero-cost exploit runner. Maps Phase 1 recon → exploit templates → confirmed findings.
-    No Anthropic API. No external tools. Only Python + requests.
+    No Anthropic API. Only Python + requests.
+
+    Post-processing:
+      * Out-of-scope filter (drops findings matching --oos rules)
+      * 7-Question Gate validator (drops/downgrades weak findings)
+      * Memory dedup (skip findings already on file)
     """
     section(f"Phase 2 — AUTOPILOT [{platform.upper()}] (zero API cost)")
     findings: list = []
@@ -472,6 +564,49 @@ def run_autopilot(recon: dict, platform: str, opts: dict, output_dir: str) -> li
         skipped = before - len(findings)
         if skipped:
             log(f"  OOS filter removed {skipped} finding(s).", level="warn")
+
+    # Real-time validation via 7-Question Gate
+    scope = opts.get("scope") or []
+    oos   = opts.get("out_of_scope") or []
+    kept: list = []
+    killed = 0
+    downgraded = 0
+    for f in findings:
+        verdict = validate_finding_gate(f, scope=scope, oos=oos)
+        apply_verdict(f, verdict)
+        if verdict["verdict"] == "KILL":
+            killed += 1
+            continue
+        if verdict["verdict"] == "DOWNGRADE":
+            downgraded += 1
+        kept.append(f)
+    findings = kept
+    if killed or downgraded:
+        log(c(f"  Validator: killed={killed} downgraded={downgraded}", "yellow"))
+
+    # Persist to memory + dedup
+    if not opts.get("no_memory"):
+        try:
+            from core.memory import get_memory
+            mem = get_memory()
+            target = recon.get("target", "")
+            if target:
+                mem.open_run(target)
+                deduped: list = []
+                dup_count = 0
+                for f in findings:
+                    if mem.is_duplicate(target, f.get("vuln_type",""), f.get("location","")):
+                        dup_count += 1
+                        continue
+                    mem.record_finding(target, f)
+                    mem.record_test(target, f.get("location",""), f.get("vuln_type",""),
+                                    outcome=f.get("validation_verdict","tested"))
+                    deduped.append(f)
+                if dup_count:
+                    log(c(f"  Memory: skipped {dup_count} duplicate finding(s)", "dim"))
+                findings = deduped
+        except Exception as e:
+            log(f"  memory: {e}", level="warn")
 
     crit = sum(1 for f in findings if f.get("severity") == "CRITICAL")
     high = sum(1 for f in findings if f.get("severity") == "HIGH")

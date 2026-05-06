@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:github.com)",
+      "Bash(gh api *)",
+      "PowerShell(gh api *)",
+      "WebFetch(domain:api.github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:api.function.com)",
+      "Bash(python -c ' *)",
+      "Bash(python hunter.py --help)",
+      "Bash(python hunter.py --memory-stats)",
+      "Bash(PYTHONIOENCODING=utf-8 python hunter.py --help)",
+      "Bash(PYTHONIOENCODING=utf-8 python hunter.py --ollama-recommend)"
+    ]
+  }
+}
