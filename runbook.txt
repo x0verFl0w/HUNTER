@@ -1,0 +1,264 @@
+  ---
+  HUNTER v2.2 GOD MODE — General Runbook
+
+  What's now in your toolkit
+
+  ┌─────────────────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+  │     Module      │                                                           What it does                                                            │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ 81 exploit      │ including kraken arsenals: xss_kraken (50+ payloads × WAF mutations), ssrf_kraken (every IP bypass + cloud metadata + 30 internal │
+  │ templates       │  services), lfi_kraken (every PHP wrapper + filter chains + log poisoning), rfi_kraken (JNDI + PHP + smuggled URLs), waf_kraken   │
+  │                 │ (Cloudflare/Akamai/AWS WAF/F5/Imperva bypasses), api_kraken (every API attack class on one endpoint)                              │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ 5 working chain │ chain_open_redirect_to_oauth, chain_xss_to_ato, chain_ssrf_to_iam, chain_idor_mass_exfil, chain_takeover_to_cookie_hijack —       │
+  │  templates      │ auto-fire after a confirmed bug                                                                                                   │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ Weaponizer      │ --weaponize builds curl + Python + browser HTML + Burp request + REPORT.md per finding                                            │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ Fingerprint +   │ --fingerprint detects WordPress/GitLab/Jenkins/Spring/etc., matches to known CVEs with public exploits                            │
+  │ CVE matcher     │                                                                                                                                   │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ Local OOB       │ --oob-port 4444 — listens for blind SSRF/RCE/XXE callbacks                                                                        │
+  │ listener        │                                                                                                                                   │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ Pattern miner   │ --mine — analyzes your hunt memory; tells you which classes you're best at                                                        │
+  ├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+  │ Hunter persona  │ Claude or local Ollama with playbooks, real-time PoC verify, A→B sibling probes, auto-chain executor                              │
+  │ AI              │                                                                                                                                   │
+  └─────────────────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+  ---
+  One-time setup
+
+  cd C:\Users\sulem\redteam\HUNTER
+
+  # Optional — paid Claude
+  $env:ANTHROPIC_API_KEY = "sk-ant-..."
+
+  # Optional — GitHub for --cicd (recommended)
+  $env:GITHUB_TOKEN = "ghp_..."
+
+  # Pull the local model HUNTER picked for your RTX 4050
+  ollama serve   # leave running
+  ollama pull qwen2.5-coder:7b
+
+  # Optional — start OOB listener in another window
+  python -m core.oob 4444
+
+  ---
+  Universal command structures
+
+  <TARGET> is the URL or asset. <PROGRAM> is e.g. "HackerOne - Foo". <HANDLE> is the H1 program slug.
+
+  Free recon + JS surface map (every target — start here, ~5 min)
+
+  python hunter.py "<TARGET>" -p <PLATFORM> `
+    --no-ai --intel --js-analyze --fingerprint `
+    --program "<PROGRAM>" --h1-handle "<HANDLE>" `
+    --scope scope.txt --out-of-scope oos.txt
+
+  Full autopilot — God Mode, no AI, all 81 templates fire (~30-60 min)
+
+  python hunter.py "<TARGET>" -p <PLATFORM> `
+    --autopilot `
+    --js-analyze --differential --intel --fingerprint --auto-chain `
+    --weaponize `
+    --header "Authorization: Bearer <TOKEN>" `
+    --scope scope.txt --out-of-scope oos.txt `
+    --submit
+
+  This single command:
+  1. Runs platform-specific recon (web=21 steps, api=25 steps)
+  2. Fingerprints tech stack and matches CVEs
+  3. Downloads + analyses every JS bundle
+  4. Differential auth tests every endpoint
+  5. Fires krakens: XSS Kraken, SSRF Kraken, LFI Kraken, API Kraken
+  6. Validates findings via 7-Question Gate
+  7. Auto-chains confirmed bugs (open redirect → OAuth, SSRF → IMDS, etc.)
+  8. Builds weaponized exploit kit (curl + Python + HTML + Burp + report.md) per finding
+  9. Generates HTML report + HackerOne/Bugcrowd submission packs
+  10. Updates hunt memory so next run skips already-tested endpoints
+
+  Free local AI deep hunt (Ollama, 6GB VRAM works)
+
+  python hunter.py "<TARGET>" -p <PLATFORM> `
+    --local-ai qwen2.5-coder:7b `
+    --js-analyze --differential --intel --fingerprint --auto-chain --weaponize `
+    --header "Authorization: Bearer <TOKEN>" `
+    --scope scope.txt --out-of-scope oos.txt
+
+  Surgical Claude hunt (paid, hard cost cap)
+
+  python hunter.py "<TARGET>" -p <PLATFORM> `
+    --focus <CLASS> --feature "<FEATURE>" `
+    --js-analyze --differential --intel --fingerprint --auto-chain --weaponize `
+    --max-cost 2.00 --max-turns 120 `
+    --header "Authorization: Bearer <TOKEN>" `
+    --scope scope.txt --out-of-scope oos.txt
+
+  <CLASS> ∈ idor ssrf xss sqli auth rce business-logic race jwt oauth graphql llm ssti mass-assignment cache smuggling takeover
+
+  ---
+  Per-platform commands (replace <TARGET> and credentials)
+
+  🌐 WEB APPLICATION
+
+  # Free God Mode pass
+  python hunter.py "https://app.example.com" -p web `
+    --autopilot --js-analyze --differential --intel --fingerprint --auto-chain --weaponize `
+    --program "<PROGRAM>" --h1-handle "<HANDLE>" `
+    --header "Cookie: <COOKIE>" `
+    --scope scope.txt --out-of-scope oos.txt --submit
+
+  🔌 API
+
+  # Free God Mode pass — runs api_kraken on every endpoint
+  python hunter.py "https://api.example.com/v1" -p api `
+    --autopilot --js-analyze --differential --intel --fingerprint --auto-chain --weaponize `
+    --program "<PROGRAM>" --h1-handle "<HANDLE>" `
+    --header "Authorization: Bearer <TOKEN>" `
+    --scope scope.txt --out-of-scope oos.txt --submit
+
+  📱 ANDROID
+
+  python hunter.py "/path/to/app.apk" -p android `
+    --autopilot --auto-chain --weaponize `
+    --submit
+  Android platform performs APK decompilation via apktool, scans Smali for hardcoded secrets, exported components without permissions, deep-link injection
+  points, WebView misconfigs, intent injection vectors. Plus --cicd if the app's GitHub org is known.
+
+  🍎 iOS
+
+  python hunter.py "/path/to/app.ipa" -p ios `
+    --autopilot --auto-chain --weaponize --submit
+  Inspects Info.plist for ATS/scheme issues, binary strings for hardcoded creds, keychain misuse patterns.
+
+  ☁️ CLOUD
+
+  # AWS account assessment
+  python hunter.py "<aws-account-id-or-domain>" -p cloud `
+    --autopilot --aws-profile "<profile>" `
+    --auto-chain --weaponize --submit
+
+  # GCP
+  python hunter.py "<gcp-project-id>" -p cloud `
+    --autopilot --auto-chain --weaponize --submit
+
+  # Azure
+  python hunter.py "<azure-subscription-or-domain>" -p cloud `
+    --autopilot --auto-chain --weaponize --submit
+  Probes public S3/GCS/Azure Blob, IAM misconfigs, IMDS SSRF candidates, Kubernetes/Docker exposure, Lambda/Cloud Function configs, CloudTrail/logging gaps.
+
+  ⛓️ BLOCKCHAIN
+
+  # Verified contract on chain
+  python hunter.py "0xCONTRACTADDRESS" -p blockchain `
+    --autopilot --etherscan-key "<KEY>" `
+    --auto-chain --weaponize --submit
+
+  # Local Solidity
+  python hunter.py "./Vault.sol" -p blockchain `
+    --autopilot --auto-chain --weaponize --submit
+  Slither + Mythril + custom checks for reentrancy, access-control, flash-loan oracle manipulation, signature replay, accounting desync, ERC4626 inflation.
+
+  🌐 NETWORK
+
+  python hunter.py "192.168.1.0/24" -p network `
+    --autopilot --shodan-key "<KEY>" --auto-chain --submit
+
+  💻 SOURCE CODE REVIEW
+
+  python hunter.py "https://github.com/target/repo" -p code `
+    --autopilot --cicd --github "<org/repo>" `
+    --auto-chain --weaponize --submit
+
+  🖥️ DESKTOP BINARY
+
+  python hunter.py "C:\path\to\app.exe" -p desktop --autopilot --weaponize --submit
+
+  🛰️ HARDWARE / IoT
+
+  python hunter.py "192.168.1.100" -p hardware --autopilot --submit
+  # Or firmware image:
+  python hunter.py "./firmware.bin" -p hardware --autopilot --submit
+
+  ---
+  Operational commands
+
+  # See what HUNTER picked for your GPU
+  python hunter.py --ollama-recommend
+
+  # See your hunt history dashboard — best classes, top targets, open intuitions
+  python hunter.py --mine
+
+  # Database stats
+  python hunter.py --memory-stats
+
+  # List supported platforms
+  python hunter.py --list-platforms
+
+  ---
+  The "I have one hour, find me a bug" workflow
+
+  # 1. Free 10-minute reconnaissance
+  python hunter.py "<TARGET>" -p <PLATFORM> --no-ai --intel --js-analyze --fingerprint --header "Authorization: Bearer <TOKEN>" --scope scope.txt
+  --out-of-scope oos.txt
+
+  # 2. Free 30-minute autopilot — fires every kraken + chain
+  python hunter.py "<TARGET>" -p <PLATFORM> --autopilot --js-analyze --differential --intel --fingerprint --auto-chain --weaponize --header "Authorization:
+  Bearer <TOKEN>" --scope scope.txt --out-of-scope oos.txt --submit
+
+  # 3. Read the HTML report in hunter_output/<target>/
+  #    PASS-verdict findings come with weaponized/INDEX.txt — submit those first.
+
+  # 4. (optional) 10 minutes of surgical Claude on the most interesting near-miss
+  python hunter.py "<TARGET>" -p <PLATFORM> --focus <CLASS> --feature "<FEATURE>" --max-cost 1.50 --max-turns 80 --header "Authorization: Bearer <TOKEN>"
+  --scope scope.txt --out-of-scope oos.txt
+
+  ---
+  What you get in hunter_output/<target>/
+
+  hunter_output/<target>/
+  ├── hunter_<target>_<timestamp>.html      # main report
+  ├── submission_pack/                       # ready-to-paste H1 + Bugcrowd reports
+  │   ├── 00_MASTER_SUBMISSION.md
+  │   ├── 01_CRITICAL_*.md (HackerOne)
+  │   └── 01_CRITICAL_*_bugcrowd.md
+  ├── weaponized/                            # full exploit kits
+  │   ├── 001_idor/
+  │   │   ├── poc.sh                         # curl one-liner
+  │   │   ├── poc.py                         # Python script
+  │   │   ├── poc.html                       # browser-deliverable
+  │   │   ├── request.burp                   # Burp Repeater paste
+  │   │   ├── REPORT.md                      # ready-to-submit writeup
+  │   │   └── INDEX.txt
+  │   ├── 002_ssrf/
+  │   └── ...
+  ├── autopilot_*.py                         # the krakens that fired
+  └── poc_*.py                               # AI-generated PoCs
+
+  ---
+  What separates this from anything else publicly available
+
+  1. No AI required — --autopilot fires 81 templates including the krakens. Costs $0.
+  2. Real-time PoC validation — 7-Question Gate kills weak findings before your validity ratio takes a hit.
+  3. Auto-chain executor — confirmed bug A automatically fires probe for B, severity bumps to CRITICAL when chain confirms.
+  4. Weaponized output — every finding gets a folder with curl/Python/HTML/Burp/Markdown ready to paste.
+  5. Hunt memory — second run on the same target skips already-tested endpoints.
+  6. Adaptive Ollama — your 6 GB RTX 4050 gets qwen2.5-coder:7b with auto-tuned 16K context.
+  7. CVE auto-match — detects 20 tech stacks, fires 11 known-CVE exploits when version is vulnerable.
+  8. WAF Kraken — Cloudflare, Akamai, AWS WAF, Imperva, F5 BIG-IP specific bypasses + universal mutations.
+
+  ---
+  Mom's plan
+
+  1. Pick a HackerOne program with a public API and explicit scope. Check the program's brand-new asset additions — those are unreviewed.
+  2. Build scope.txt and oos.txt from the program page.
+  3. Run the "I have one hour" workflow above.
+  4. Read the HTML report. Anything PASS-verdict + concrete PoC → open the matching weaponized/<id>/REPORT.md, paste into HackerOne, attach request.burp and
+   poc.html.
+  5. After your first 3 hunts, python hunter.py --mine will tell you which vuln classes you've been confirming most. Lean into those.
+
+  You have everything. The tool now finds bugs without requiring you to think — and gets sharper every time you use it.
+
+  Go.
