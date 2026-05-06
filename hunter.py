@@ -27,6 +27,10 @@ from core import cicd as cicd_scanner
 from core import js_analyzer
 from core import chains as chain_engine
 from core import differential as diff_engine
+from core import weaponizer
+from core import fingerprint as fp_engine
+from core import oob as oob_engine
+from core import pattern_miner
 
 
 # ---------------------------------------------------------------------------
@@ -189,6 +193,40 @@ def run_hunt(target: str, platform: str, opts: dict) -> dict:
         except Exception as exc:
             log(f"intel briefing failed: {exc}", level="warn")
 
+    # ── Phase 1.4: Tech fingerprint + CVE matching ─────────────────────────
+    fp_findings: list[dict] = []
+    fp_briefing_block = ""
+    if opts.get("fingerprint") and platform in ("web", "api"):
+        section("Phase 1.4 — Tech fingerprint + CVE matcher")
+        try:
+            fp_result = fp_engine.fingerprint_target(target)
+            fp_briefing_block = fp_engine.build_briefing_section(fp_result)
+            for cve in fp_result.get("cves", []):
+                fp_findings.append({
+                    "severity":     cve["severity"],
+                    "vuln_type":    f"{cve['cve']} — {cve['name']}",
+                    "location":     target,
+                    "description":  f"Detected {cve['tech']} version {cve.get('detected_version','unknown')} matches known CVE.",
+                    "evidence":     f"Public exploit: {cve['exploit'][:300]}",
+                    "recommendation": f"Upgrade {cve['tech']} above the affected version range.",
+                })
+            log(c(f"Fingerprint: {len(fp_result.get('tech',[]))} tech detected, "
+                  f"{len(fp_result.get('cves',[]))} CVE(s) applicable",
+                  "green" if fp_result.get("cves") else "cyan"), level="ok")
+        except Exception as exc:
+            log(f"fingerprint failed: {exc}", level="warn")
+
+    # ── Phase 1.5: OOB listener startup ────────────────────────────────────
+    oob_listener = None
+    oob_url = ""
+    if opts.get("oob_port"):
+        try:
+            oob_listener = oob_engine.get_listener(port=opts["oob_port"])
+            oob_url = f"{oob_listener.public_host}:{opts['oob_port']}"
+            log(c(f"OOB listener: http://{oob_url} (templates can use OOB_DOMAIN={oob_url})", "magenta"))
+        except Exception as exc:
+            log(f"OOB listener failed: {exc}", level="warn")
+
     # ── Phase 1.6: JS bundle analyzer (hidden endpoints, secrets) ──────────
     js_findings: list[dict] = []
     js_endpoints: list[str] = []
@@ -270,6 +308,10 @@ def run_hunt(target: str, platform: str, opts: dict) -> dict:
     # Append JS analyzer briefing section to intel
     if js_briefing_block:
         opts["intel_briefing"] = (opts.get("intel_briefing", "") + "\n\n" + js_briefing_block).strip()
+
+    # Append fingerprint briefing
+    if fp_briefing_block:
+        opts["intel_briefing"] = (opts.get("intel_briefing", "") + "\n\n" + fp_briefing_block).strip()
 
     if opts.get("verbose"):
         print(c("\n── Briefing ────────────────────────────────────────────", "dim"))
@@ -395,6 +437,17 @@ def run_hunt(target: str, platform: str, opts: dict) -> dict:
             recommendation  = f.get("recommendation", ""),
         )
 
+    for f in fp_findings:
+        add_finding(
+            report_findings,
+            severity        = _sev_norm(f.get("severity", "INFO")),
+            vuln_type       = f.get("vuln_type", "CVE-matched"),
+            location        = f.get("location", target),
+            description     = f.get("description", ""),
+            evidence        = f.get("evidence", ""),
+            recommendation  = f.get("recommendation", ""),
+        )
+
     # ── Auto-chain suggestions on confirmed findings ───────────────────────
     if opts.get("auto_chain"):
         section("Chain analyzer — escalation paths")
@@ -460,6 +513,16 @@ def run_hunt(target: str, platform: str, opts: dict) -> dict:
     except Exception as exc:
         log(f"Report generation failed: {exc}", level="error")
         report_path = ""
+
+    # ── Weaponize: build full exploit kit per finding ──────────────────────
+    if opts.get("weaponize") and report_findings:
+        section("Building weaponized exploit kits")
+        try:
+            kits = weaponizer.weaponize_all(report_findings, report_subdir, program=program_name)
+            log(c(f"Weaponized {len(kits)} finding(s) -> {report_subdir}/weaponized/",
+                  "green"), level="ok")
+        except Exception as exc:
+            log(f"weaponize failed: {exc}", level="warn")
 
     # ── Submission pack ──────────────────────────────────────────────────────
     submission_dir = ""
@@ -783,6 +846,32 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="auto_chain",
         help="After hunt: auto-suggest chain escalations on every confirmed finding.",
     )
+    parser.add_argument(
+        "--weaponize",
+        action="store_true",
+        dest="weaponize",
+        help="After hunt: build full exploit kit for every finding (curl + Python + browser HTML + Burp + report.md).",
+    )
+    parser.add_argument(
+        "--fingerprint",
+        action="store_true",
+        dest="fingerprint",
+        help="Phase 1.4: detect tech stack + match to known CVEs with public exploits.",
+    )
+    parser.add_argument(
+        "--oob-port",
+        type=int,
+        default=0,
+        dest="oob_port",
+        metavar="PORT",
+        help="Start a local OOB callback listener on PORT (e.g. 4444). Templates can use it.",
+    )
+    parser.add_argument(
+        "--mine",
+        action="store_true",
+        dest="mine_memory",
+        help="Print pattern-miner dashboard: your best classes, top targets, open intuitions.",
+    )
 
     # Informational
     parser.add_argument(
@@ -829,6 +918,15 @@ def main() -> None:
                 print(f"  {k.ljust(14)} {v}")
         except Exception as exc:
             print(c(f"memory stats failed: {exc}", "red"))
+        sys.exit(0)
+
+    # --mine shortcut
+    if args.mine_memory:
+        print_banner()
+        try:
+            pattern_miner.print_dashboard()
+        except Exception as exc:
+            print(c(f"miner failed: {exc}", "red"))
         sys.exit(0)
 
     # --ollama-recommend shortcut
@@ -915,6 +1013,10 @@ def main() -> None:
         "focus":            args.focus or "",
         "feature":          args.feature or "",
         "auto_chain":       args.auto_chain,
+        # v2.2 — God Mode
+        "weaponize":        args.weaponize,
+        "fingerprint":      args.fingerprint,
+        "oob_port":         args.oob_port,
     }
 
     # Background mode — fork and exit parent

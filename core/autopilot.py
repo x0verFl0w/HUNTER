@@ -351,6 +351,51 @@ def _web_autopilot(recon: dict, findings: list, output_dir: str) -> None:
                       json.dumps(f)[:500],
                       "Validate authorisation on the canonical resolved path; do not trust X-Original-URL.")
 
+    # 16. XSS KRAKEN — fires 50+ payloads × 8 mutations against every reflective param
+    urls_with_params = [u for u in recon.get("historical_urls",[]) + live_urls if "?" in u][:25]
+    if urls_with_params:
+        log("  [Autopilot] Releasing the XSS Kraken", level="info")
+        r = _run_template("xss_kraken", {
+            "TARGET_URLS": urls_with_params,
+            "COOKIES": cookies, "TOKEN": token,
+        }, output_dir, timeout=300)
+        for f in _parse_json_findings(r["output"]):
+            _save(findings, f.get("severity","HIGH"), "Reflected XSS (Kraken)",
+                  f.get("url", target),
+                  f"XSS payload reflected: param {f.get('param')}",
+                  f.get("evidence","")[:800],
+                  "Encode user input on output; enforce strict CSP with nonces.")
+
+    # 17. SSRF KRAKEN — every IP bypass + cloud metadata + 30 internal services
+    if urls_with_params:
+        log("  [Autopilot] Releasing the SSRF Kraken", level="info")
+        r = _run_template("ssrf_kraken", {
+            "TARGET_URLS": urls_with_params,
+            "COOKIES": cookies, "TOKEN": token, "OOB_DOMAIN": "",
+        }, output_dir, timeout=300)
+        for f in _parse_json_findings(r["output"]):
+            _save(findings, "CRITICAL", "SSRF (Kraken)",
+                  f.get("url", target),
+                  f"Server-side request forgery confirmed via {f.get('payload','')[:80]}",
+                  f.get("evidence","")[:800],
+                  "Whitelist allowed URLs; block RFC1918/link-local/metadata; resolve hostname AND check IP.")
+
+    # 18. LFI KRAKEN — every PHP wrapper, /proc tricks, filter chains
+    file_param_urls = [u for u in urls_with_params
+                       if any(p in u.lower() for p in ("file=","page=","include=","template=","path="))]
+    if file_param_urls:
+        log("  [Autopilot] Releasing the LFI Kraken", level="info")
+        r = _run_template("lfi_kraken", {
+            "TARGET_URLS": file_param_urls,
+            "COOKIES": cookies, "TOKEN": token,
+        }, output_dir, timeout=300)
+        for f in _parse_json_findings(r["output"]):
+            _save(findings, "CRITICAL", "Local File Inclusion (Kraken)",
+                  f.get("url", target),
+                  f"LFI confirmed via {f.get('payload','')[:80]}",
+                  f.get("evidence","")[:800],
+                  "Validate file paths against an allowlist; never use user input in file operations.")
+
 
 def _api_autopilot(recon: dict, findings: list, output_dir: str) -> None:
     target = recon.get("target", "")
@@ -481,6 +526,20 @@ def _api_autopilot(recon: dict, findings: list, output_dir: str) -> None:
                   f"Time-based blind SQLi on param {f.get('param')} (delayed {f.get('delay')}s vs baseline {f.get('baseline')}s)",
                   json.dumps(f)[:500],
                   "Use parameterised queries / prepared statements.")
+
+    # 9. API KRAKEN — fires every API attack class against discovered endpoints
+    api_endpoints = [e for e in live if "?" in e or re.search(r"/(orders|users|invoices|accounts|admin|me|settings)/", e, re.I)]
+    for ep in api_endpoints[:5]:
+        r = _run_template("api_kraken", {
+            "TARGET_URL": ep, "COOKIES": cookies, "TOKEN": token,
+        }, output_dir, timeout=180)
+        for f in _parse_json_findings(r["output"]):
+            cls = f.get("class","API")
+            _save(findings, f.get("severity","HIGH"), f"API Kraken: {cls}", ep,
+                  f"Automated API kraken found {cls}",
+                  json.dumps(f)[:600],
+                  "Apply server-side authorisation, parameterised queries, "
+                  "type validation on all input fields.")
 
 
 def _code_autopilot(recon: dict, findings: list, output_dir: str) -> None:
